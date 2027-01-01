@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const dir = process.argv[2];
 if (!dir) throw new Error("Font klasörünü ver.");
-const chars = [...new Set(" ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZabcçdefgğhıijklmnoöpqrsştuüvwxyz0123456789.,:!?%/-+()'’·")];
+const chars = [...new Set(" ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZabcçdefgğhıiîjklmnoöpqrsştuüvwxyz0123456789.,:!?%/-+()'’·")];
 
 function load(file) {
   const b = readFileSync(file), t = {};

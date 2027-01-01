@@ -1,6 +1,7 @@
 // Katkı takvimini izometrik bir şehre çevirir. Bağımlılık yok.
 // GITHUB_TOKEN=... node scripts/render.mjs
 import { readFileSync, writeFileSync } from "node:fs";
+import { scenes } from "./scenes.mjs";
 
 const LOGIN = "zeusgromx";
 const WEEKS = 22;
@@ -23,6 +24,8 @@ function text(str, x, y, size, { font = "semi", fill = C.ink, anchor = "start", 
   }
   return `<path fill="${fill}" d="${d}"/>`;
 }
+
+const width = (str, size, font) => [...str].reduce((w, c) => w + (fonts[font].glyphs[c][0] * size) / fonts[font].upm, 0);
 
 // x, y: karonun sol köşesi. Haftalar sağ yukarı, günler sağ aşağı gider.
 function tower(x, y, hx, h, { left = C.ink, right = C.side, top = C.orange, delay = 0 } = {}) {
@@ -171,6 +174,112 @@ function climb(cal, mobile) {
     + `<g transform="translate(0 ${base})"><g class="m" style="animation-name:x;transform:translateX(${last.cx}px)"><g class="m" style="animation-name:y;transform:translateY(${r(-last.h)}px)"><g class="m" style="animation-name:q">${cube}</g></g></g></g>`);
 }
 
+// Son bir yıl, yılan oyunu olarak. Yılan en yakın katkı gününü yer, skor o günün katkısı kadar artar.
+function playSnake(food, cols, rows, start) {
+  const key = ([x, y]) => y * cols + x, path = [...start], eats = [], left = new Map(food.map((f) => [key(f.at), f]));
+  const total = food.reduce((a, f) => a + f.n, 0);
+  let score = 0, len = start.length;
+  while (left.size) {
+    // Gövdenin her karesi, kuyruk oradan çekilince boşalır.
+    const busy = new Map(path.slice(-len).map((c, i) => [key(c), i + 1]));
+    const search = (blocked) => {
+      const from = new Map([[key(path.at(-1)), null]]);
+      let ring = [path.at(-1)];
+      for (let d = 1; ring.length; d++) {
+        const next = [];
+        for (const c of ring) for (const [dx, dy] of [[1, 0], [0, 1], [0, -1], [-1, 0]]) {
+          const q = [c[0] + dx, c[1] + dy], k = key(q);
+          if (q[0] < 0 || q[1] < 0 || q[0] >= cols || q[1] >= rows || from.has(k) || (blocked && (busy.get(k) ?? 0) > d)) continue;
+          from.set(k, c);
+          if (left.has(k)) {
+            const way = [];
+            for (let p = q; p; p = from.get(key(p))) way.unshift(p);
+            return way.slice(1);
+          }
+          next.push(q);
+        }
+        ring = next;
+      }
+    };
+    // shortcut: sıkışırsa gövdesinin üstünden geçer, oyun kuralı önemli olursa geri izleme ekle.
+    path.push(...(search(true) ?? search(false)));
+    const hit = left.get(key(path.at(-1)));
+    left.delete(key(hit.at));
+    score += hit.n;
+    len = start.length + Math.round((22 * score) / total);
+    eats.push({ ...hit, step: path.length - 1, score, len });
+  }
+  return { path, eats };
+}
+
+function year(cal, mobile) {
+  const [W, H, x0, y0, pitch, cols, pad] = mobile ? [720, 720, 36, 84, 24.2, 27, 34] : [1280, 450, 57, 64, 22, 53, 52];
+  const rows = 7 * Math.ceil(cal.weeks.length / cols), cell = pitch - 4, half = cell / 2, dt = 0.085;
+  const days = cal.weeks.flatMap((w, i) => w.contributionDays.map((d) => ({ date: d.date, n: d.contributionCount, at: [i % cols, Math.floor(i / cols) * 7 + d.weekday] })));
+  const peak = days.reduce((a, b) => (b.n > a.n ? b : a));
+  const color = (n) => ["#8f2b00", "#c43200", C.orange, "#ff7a47", "#ffb08c"][Math.min(4, Math.floor(Math.sqrt(n / peak.n) * 5))];
+  const px = ([x, y]) => [r(x0 + x * pitch + half), r(y0 + y * pitch + half)];
+  const start = [0, 1, 2, 3, 4].map((x) => [x, 3]), s0 = start.length - 1;
+  const { path, eats } = playSnake(days.filter((d) => d.n && !(d.at[1] === 3 && d.at[0] < 5)), cols, rows, start);
+  const lead = 0.5, done = lead + (path.length - 1 - s0) * dt, T = done + 3.4;
+  const pc = (t) => Math.round((t / T) * 1e5) / 1e3 + "%", when = (step) => lead + (step - s0) * dt;
+
+  let kf = "", grid = "", bites = "", months = "", seen = "";
+  const rect = (d, extra) => `<rect x="${r(x0 + d.at[0] * pitch)}" y="${r(y0 + d.at[1] * pitch)}" width="${r(cell)}" height="${r(cell)}" ${extra}/>`;
+  for (const d of days) grid += rect(d, "");
+  eats.forEach((e, i) => {
+    kf += `@keyframes e${i}{0%,${pc(when(e.step) - 0.06)}{transform:none}${pc(when(e.step))}{transform:scale(1.5)}${pc(when(e.step) + 0.12)},${pc(T - 0.9)}{transform:scale(0)}${pc(T - 0.5)},100%{transform:none}}`;
+    bites += rect(e, `class="y" style="animation-name:e${i}" fill="${color(e.n)}"`);
+  });
+  cal.weeks.forEach((w, i) => {
+    const first = w.contributionDays[0].date, m = first.slice(0, 7), col = i % cols, top = mobile && i < cols;
+    if (m !== seen && i && col < cols - 2) months += text(new Date(first + "T12:00:00Z").toLocaleDateString("tr-TR", { month: "short", timeZone: "UTC" }), x0 + col * pitch, top ? y0 - 24 : y0 + rows * pitch + 36, 26, { fill: C.mute });
+    seen = m;
+  });
+
+  // Gövde tek çizgi: kesik çizginin boyu uzar, başlangıcı yol boyunca kayar.
+  const pts = path.map(px), full = r(path.length * pitch), dash = (s, len) => `stroke-dasharray:${r(len * pitch)}px ${full * 2}px;stroke-dashoffset:${r((len - s) * pitch)}px`;
+  let body = `0%,${pc(lead)}{${dash(s0, s0)}}`, len = s0;
+  for (const e of eats) {
+    body += `${pc(when(e.step))}{${dash(e.step, len)}}`;
+    len = e.len - 1;
+  }
+  const last = path.length - 1;
+  body += `${pc(done + 0.9)}{${dash(last, len)}}${pc(done + 1.6)},100%{${dash(last, 0)}}`;
+  const move = ([x, y]) => `transform:translate(${x}px,${y}px)`;
+  let head = `0%,${pc(lead)}{${move(pts[s0])}}`, turn = "0%{transform:rotate(0deg)}", angle = 0;
+  for (let i = s0 + 1; i < last; i++) {
+    const a = path[i - 1], b = path[i], c = path[i + 1], cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    const back = a[0] === c[0] && a[1] === c[1];
+    if (!cross && !back) continue;
+    head += `${pc(when(i))}{${move(pts[i])}}`;
+    turn += `${pc(when(i) - dt / 3)}{transform:rotate(${angle}deg)}`;
+    angle += back ? 180 : 90 * cross;
+    turn += `${pc(when(i) + dt / 3)}{transform:rotate(${angle}deg)}`;
+  }
+  head += `${pc(done)},100%{${move(pts[last])}}`;
+  turn += `${pc(done + 1.4)}{transform:rotate(${angle}deg)}${pc(done + 1.6)},100%{transform:rotate(${angle}deg) scale(0)}`;
+
+  // Skor şeridi. Rakamlar bir kez tanımlanır, sonra kullanılır.
+  const size = mobile ? 150 : 140, row = size + 20, f = fonts.black, k = size / f.upm, base = H - 44;
+  const digits = [..."0123456789"].map((c) => text(c, 0, 0, size, { font: "black", fill: C.cream }).replace("<path", `<path id="n${c}"`)).join("");
+  const number = (v, i) => { let x = pad - 4; return [...String(v)].map((c) => { const u = `<use href="#n${c}" x="${r(x)}" y="${base + i * row}"/>`; x += f.glyphs[c][0] * k; return u; }).join(""); };
+  const scores = [0, ...eats.map((e) => e.score)], up = (i) => `transform:translateY(${-i * row}px)`;
+  kf += `@keyframes s{0%{${up(0)}}${eats.map((e, i) => `${pc(when(e.step))}{${up(i + 1)}}`).join("")}${pc(T - 0.5)},100%{${up(0)}}}`;
+
+  const g = pitch / 2, foot = mobile ? 44 : 36;
+  const style = `<style>.y{transform-box:fill-box;transform-origin:center}.y,.a{animation:${r(T)}s linear infinite}.st{animation-timing-function:step-end}${kf}@keyframes b{${body}}@keyframes h{${head}}@keyframes t{${turn}}@media (prefers-reduced-motion:reduce){.y,.a{animation:none}}</style>`;
+  return svg(W, H, `Yılan oyunu: son bir yıldaki ${cal.totalContributions} katkı. En yoğun gün ${fmtDay(peak.date)}, ${peak.n} katkı.`,
+    style + `<defs>${digits}<clipPath id="w"><rect y="${r(base - size * 0.78)}" width="${W}" height="${r(size * 0.84)}"/></clipPath></defs><rect width="${W}" height="${H}" fill="${C.ink}"/>`
+    + `<rect x="${r(x0 - 10)}" y="${y0 - 10}" width="${r(cols * pitch + 16)}" height="${r(rows * pitch + 16)}" fill="none" stroke="#4a3a31" stroke-width="3"/><g fill="#2b221d">${grid}</g>${bites}${months}`
+    + `<path class="a" style="animation-name:b;${dash(s0, s0)}" fill="none" stroke="${C.cream}" stroke-width="${r(cell * 0.8)}" stroke-linejoin="round" d="M${pts.map((p) => p.join(" ")).join("L")}"/>`
+    + `<g class="a" style="animation-name:h;${move(pts[s0])}"><g class="a" style="animation-name:t"><rect x="${r(-g)}" y="${r(-g)}" width="${pitch}" height="${pitch}" rx="6" fill="#fff"/><circle cx="4" cy="-5" r="2.8" fill="${C.ink}"/><circle cx="4" cy="5" r="2.8" fill="${C.ink}"/></g></g>`
+    + `<g clip-path="url(#w)"><g class="a st" style="animation-name:s;${up(scores.length - 1)}">${scores.map(number).join("")}</g></g>`
+    + text("son bir yılda katkı", W - pad, base - foot - 12, foot, { anchor: "end", fill: C.cream })
+    + text(`en yoğun: ${fmtDay(peak.date)}, ${peak.n}`, W - pad, base, foot, { anchor: "end", fill: C.mute }));
+}
+const fmtDay = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" });
+
 const res = await fetch("https://api.github.com/graphql", {
   method: "POST",
   headers: { authorization: `bearer ${process.env.GITHUB_TOKEN}`, "user-agent": LOGIN },
@@ -187,6 +296,12 @@ save("hero.svg", hero(cal));
 save("hero-mobile.svg", heroMobile(cal));
 save("climb.svg", climb(cal, false));
 save("climb-mobile.svg", climb(cal, true));
+save("year.svg", year(cal, false));
+save("year-mobile.svg", year(cal, true));
 save("results.svg", results(false));
 save("results-mobile.svg", results(true));
+for (const [name, draw] of Object.entries(scenes({ text, width, svg, r, C }))) {
+  save(`${name}.svg`, draw(false));
+  save(`${name}-mobile.svg`, draw(true));
+}
 console.log(`${cal.totalContributions} katkı çizildi.`);
