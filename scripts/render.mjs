@@ -101,6 +101,76 @@ function results(mobile) {
     `<rect width="${W}" height="${H}" fill="${C.ink}"/>${rule}${body}`);
 }
 
+// Küp son 14 tamamlanmış günü tek tek gezer. Bastığı gün, katkısı kadar yükselir.
+function climb(cal, mobile) {
+  const today = new Date().toISOString().slice(0, 10);
+  const days = cal.weeks.flatMap((w) => w.contributionDays).filter((d) => d.date < today).slice(-14);
+  const [W, H, hx, pitch, x0, base, rise, big, small] = mobile ? [720, 760, 20, 48, 28, 640, 280, 190, 44] : [1280, 600, 34, 86, 47, 490, 230, 170, 36];
+  const pad = mobile ? 34 : 52, peak = Math.max(1, ...days.map((d) => d.contributionCount));
+  const name = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long", timeZone: "UTC" });
+
+  // Zaman çizelgesi: iniş (land), yükselmenin bitişi (up), sıçrama (go).
+  let t = 0.6;
+  const steps = days.map((d, i) => {
+    const n = d.contributionCount, h = n && Math.max(10, (rise * n) / peak), cx = x0 + i * pitch + hx;
+    const s = { n, h, cx, date: d.date, land: t, up: t + (n ? 0.3 + Math.min(0.5, n * 0.04) : 0) };
+    s.go = s.up + 0.22;
+    t = s.go + 0.55;
+    return s;
+  });
+  const last = steps.at(-1), sink = last.go + 2.2, T = sink + 0.6;
+  const at = (s) => (Math.round((s / T) * 1e5) / 1e3) + "%";
+  const lift = "cubic-bezier(.3,1.3,.5,1)", out = "cubic-bezier(.33,.67,.67,1)", fall = "cubic-bezier(.33,0,.67,.33)";
+  const y = (v) => `transform:translateY(${r(v)}px)`;
+  let kf = "", towers = "", kx = `0%{transform:translateX(${steps[0].cx}px)}`, ky = `0%{${y(-H)};animation-timing-function:${fall}}`, sq = "0%{transform:none}";
+  const values = [], jumps = [], dates = [];
+
+  steps.forEach((s, i) => {
+    const next = steps[i + 1], x = s.cx - hx;
+    kf += `@keyframes a${i}{0%,${at(s.land)}{transform:scaleY(0);animation-timing-function:${lift}}${at(s.up)},${at(sink)}{transform:scaleY(1);animation-timing-function:ease-in}100%{transform:scaleY(0)}}`
+      + `@keyframes b${i}{0%,${at(s.land)}{${y(s.h)};animation-timing-function:${lift}}${at(s.up)},${at(sink)}{${y(0)};animation-timing-function:ease-in}100%{${y(s.h)}}}`;
+    const face = (m, fill) => `<g transform="matrix(${m})"><rect class="m o" style="animation-name:a${i}" y="${r(-s.h)}" width="${hx + 0.3}" height="${r(s.h)}" fill="${fill}"/></g>`;
+    if (s.n) towers += face(`1 .5 0 1 ${r(x)} ${base}`, C.ink) + face(`1 -.5 0 1 ${r(s.cx)} ${base + hx / 2}`, C.side);
+    towers += `<path class="m" style="animation-name:b${i}" fill="${s.n ? "#6b574b" : "#d9bfa5"}" d="M${r(x)} ${r(base - s.h)}l${hx} ${-hx / 2} ${hx} ${hx / 2} ${-hx} ${hx / 2}z"/>`
+      + text(+s.date.slice(8), s.cx, base + hx / 2 + small + 6, mobile ? 28 : 28, { anchor: "middle", fill: "#6b4f3d" });
+
+    // Küp: basınca yükselen kuleyle aynı eğriyi izler, sonra parabolle sıçrar.
+    kx += `${at(s.go)}{transform:translateX(${s.cx}px)}` + (next ? `${at(next.land)}{transform:translateX(${next.cx}px)}` : "");
+    ky += `${at(s.land)}{${y(0)};animation-timing-function:${lift}}${at(s.up)}{${y(-s.h)}}${at(s.go)}{${y(-s.h)};animation-timing-function:${out}}`;
+    if (next) {
+      const hop = hx * 1.6, k = Math.sqrt(hop) / (Math.sqrt(hop) + Math.sqrt(hop + s.h));
+      ky += `${at(s.go + k * (next.land - s.go))}{${y(-s.h - hop)};animation-timing-function:${fall}}`;
+    }
+    sq += `${at(s.land - 0.04)}{transform:scale(.94,1.1)}${at(s.land + 0.06)}{transform:scale(1.2,.72)}${at(s.land + 0.2)}{transform:none}${at(s.go - 0.1)}{transform:scale(1.12,.82)}${at(s.go + 0.06)}{transform:scale(.92,1.14)}${at(s.go + 0.25)}{transform:none}`;
+
+    // Sayaç: şerit, her değerde bir satır kayar.
+    const count = Math.min(s.n, 12);
+    for (let j = s.n ? 1 : 0; j <= count; j++) {
+      jumps.push([s.land + (count ? ((s.up - s.land) * (j - 1)) / count : 0), values.length]);
+      values.push(count ? Math.round((s.n * j) / count) : 0);
+    }
+    dates.push(name(s.date));
+  });
+  ky += `${at(last.go + 0.7)},100%{${y(-H - 80)}}`;
+  kx += `100%{transform:translateX(${last.cx}px)}`;
+
+  const row = big + 40;
+  const strip = (id, list, h) => (kf += `@keyframes ${id}{0%{${y(0)}}${list.map(([s, i]) => `${at(s)}{${y(-i * h)}}`).join("")}100%{${y(-list.at(-1)[1] * h)}}}`);
+  strip("n", jumps, row);
+  strip("d", steps.map((s, i) => [s.land, i]), row);
+  const top = mobile ? 60 : 44, cap = big * 0.7;
+  const c = hx * 0.56, cube = `<path fill="#b82a00" d="M${-c} ${-c / 2}l${c} ${c / 2}v${-c * 1.1}l${-c} ${-c / 2}z"/><path fill="${C.orange}" d="M${c} ${-c / 2}l${-c} ${c / 2}v${-c * 1.1}l${c} ${-c / 2}z"/><path fill="#ff9a70" d="M${-c} ${r(-c * 1.6)}l${c} ${-c / 2} ${c} ${c / 2} ${-c} ${c / 2}z"/>`;
+  const style = `<style>.m{animation:${r(T)}s linear infinite}.o{transform-origin:0 0}.k{animation-timing-function:step-end}${kf}@keyframes x{${kx}}@keyframes y{${ky}}@keyframes q{${sq}100%{transform:none}}@media (prefers-reduced-motion:reduce){.m{animation:none}}</style>`;
+  const total = steps.reduce((a, s) => a + s.n, 0);
+  return svg(W, H, `Son 14 günün katkıları: ${steps.map((s) => `${name(s.date)} ${s.n}`).join(", ")}.`,
+    style + `<rect width="${W}" height="${H}" fill="${C.cream}"/><clipPath id="w"><rect y="${top - 8}" width="${W}" height="${row - 24}"/></clipPath>`
+    + `<g clip-path="url(#w)"><g class="m k" style="animation-name:n;transform:translateY(${-(values.length - 1) * row}px)">${values.map((v, i) => text(v, pad - 4, top + cap + i * row, big, { font: "black", fill: C.orange })).join("")}</g>`
+    + `<g class="m k" style="animation-name:d;transform:translateY(${-(dates.length - 1) * row}px)">${dates.map((v, i) => text(v, W - pad, top + (mobile ? 40 : 34) + i * row, mobile ? 40 : 36, { anchor: "end" })).join("")}</g></g>`
+    + text(`14 günde ${total} katkı`, W - pad, top + (mobile ? 92 : 80), mobile ? 40 : 36, { anchor: "end", fill: "#6b4f3d" })
+    + towers
+    + `<g transform="translate(0 ${base})"><g class="m" style="animation-name:x;transform:translateX(${last.cx}px)"><g class="m" style="animation-name:y;transform:translateY(${r(-last.h)}px)"><g class="m" style="animation-name:q">${cube}</g></g></g></g>`);
+}
+
 const res = await fetch("https://api.github.com/graphql", {
   method: "POST",
   headers: { authorization: `bearer ${process.env.GITHUB_TOKEN}`, "user-agent": LOGIN },
@@ -115,6 +185,8 @@ const cal = json.data.user.contributionsCollection.contributionCalendar;
 const save = (f, s) => writeFileSync(new URL(`../assets/${f}`, import.meta.url), s);
 save("hero.svg", hero(cal));
 save("hero-mobile.svg", heroMobile(cal));
+save("climb.svg", climb(cal, false));
+save("climb-mobile.svg", climb(cal, true));
 save("results.svg", results(false));
 save("results-mobile.svg", results(true));
 console.log(`${cal.totalContributions} katkı çizildi.`);

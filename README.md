@@ -9,6 +9,13 @@ Yukarıdaki şehir gerçek veri: her blok bir gün, yüksekliği o günün katk�
 
 ## Tarayıcıda dene
 
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/climb-mobile.svg">
+  <img src="assets/climb.svg" width="100%" alt="Son 14 günün katkıları. Turuncu bir küp günleri tek tek geziyor, bastığı gün o günkü katkı kadar yükseliyor.">
+</picture>
+
+Turuncu küp son 14 günümü geziyor. Bastığı gün, o gün yaptığım katkı kadar yükseliyor.
+
 **[Break Your Own App](https://zeusgromx.github.io/break-your-own-app/)**<br>
 Formun "Kaydedildi" diyor, sunucu 500 dönüyor. Bu araç o yalanı yayından önce yakalar.
 
