@@ -5,7 +5,7 @@
 
 2009'dan beri internetteyim. Web siteleri, SEO araçları ve yapay zekâyla kod yazanların hatasını yakalayan denetim paketleri geliştiriyorum. Alanya'dayım.
 
-Yukarıdaki şehir gerçek veri: her blok bir gün, yüksekliği o günün katkısı. [Küçük bir betik](scripts/render.mjs) onu her sabah yeniden çiziyor.
+Yukarıdaki şehir gerçek veri: her blok bir gün, yüksekliği o günün katkısı. [Küçük bir betik](scripts/render.mjs) onu her gün yeniden çiziyor.
 
 ## Tarayıcıda dene
 
